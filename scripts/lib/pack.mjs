@@ -1,5 +1,6 @@
 // Packs of original files: gzip of JSON with base64 content. Search tools skip them (binary).
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { classify } from './discover.mjs';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { PACK_FORMAT, WIKI_ORIGINALS } from './constants.mjs';
@@ -68,13 +69,23 @@ export function restore(root, { set, file } = {}) {
       if (seen.has(f.path)) continue;
       if ((set && f.set !== set) || (file && f.path !== file)) continue;
       seen.add(f.path);
+      // A pack can come from someone else's repo. Restore only what docs-cleanup could have packed:
+      // a .md candidate inside this repo, never under .git or tool folders, never through a symlink.
       const abs = path.resolve(toAbs(root, f.path));
       const rel = path.relative(path.resolve(root), abs);
-      // A pack can come from someone else's repo: never write outside this one (zip-slip).
       if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || path.isAbsolute(f.path)) { skipped.push({ path: f.path, why: 'path is outside the repo; not written' }); continue; }
-      if (existsSync(abs)) { skipped.push({ path: f.path, why: 'a file exists there; not overwritten' }); continue; }
+      if (!/\.md$/i.test(f.path) || classify(f.path.replace(/\\/g, '/')).status === 'excluded') { skipped.push({ path: f.path, why: 'not a work-record .md path; not written' }); continue; }
+      const body = Buffer.from(f.content_b64, 'base64');
+      if (sha256Buf(body) !== f.sha256) { skipped.push({ path: f.path, why: 'content does not match its recorded hash; not written' }); continue; }
+      let exists = true;
+      try { lstatSync(abs); } catch { exists = false; }
+      if (exists) { skipped.push({ path: f.path, why: 'a file exists there; not overwritten' }); continue; }
       mkdirSync(path.dirname(abs), { recursive: true });
-      writeFileSync(abs, Buffer.from(f.content_b64, 'base64'));
+      const realRoot = realpathSync(root);
+      const realParent = realpathSync(path.dirname(abs));
+      const relParent = path.relative(realRoot, realParent);
+      if (relParent.startsWith('..') || path.isAbsolute(relParent)) { skipped.push({ path: f.path, why: 'folder links outside the repo; not written' }); continue; }
+      writeFileSync(abs, body, { flag: 'wx' });
       written.push(f.path);
     }
   }

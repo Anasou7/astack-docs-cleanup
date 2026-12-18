@@ -90,3 +90,12 @@ test('cli --help lists every command', () => {
     assert.match(r.stdout, new RegExp(`\\b${cmd}\\b`), cmd);
   }
 });
+
+test('a git.exe planted in the repo folder is never run', async () => {
+  const { gitBinary } = await import('../scripts/lib/repo.mjs');
+  const root = makeRepo({ commits: [{ date: '2026-01-01', message: 'init', files: { 'a.txt': 'a' } }], untracked: { 'git.exe': 'not a program', 'git': 'not a program' } });
+  assert.ok(path.isAbsolute(gitBinary()), gitBinary());
+  assert.ok(!path.resolve(gitBinary()).toLowerCase().startsWith(path.resolve(root).toLowerCase()));
+  assert.equal(isGitRepo(root), true);
+  assert.equal(currentBranch(root), 'main');
+});

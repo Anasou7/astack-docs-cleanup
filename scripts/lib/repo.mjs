@@ -7,8 +7,23 @@ import path from 'node:path';
 
 const WALK_SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'vendor', '.venv']);
 
+// Resolve git once from PATH, as an absolute path, skipping relative entries and the current
+// folder. On Windows a bare 'git' would first be looked up in cwd, so a git.exe planted in a
+// cloned repo could run.
+let GIT = null;
+export function gitBinary() {
+  if (GIT) return GIT;
+  const names = process.platform === 'win32' ? ['git.exe'] : ['git'];
+  const cwd = path.resolve(process.cwd()).toLowerCase();
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!dir || !path.isAbsolute(dir) || path.resolve(dir).toLowerCase() === cwd) continue;
+    for (const n of names) { const p = path.join(dir, n); if (existsSync(p)) return (GIT = p); }
+  }
+  return (GIT = 'git-not-found');
+}
+
 export function git(root, args) {
-  const r = spawnSync('git', ['-c', 'core.quotePath=false', ...args], {
+  const r = spawnSync(gitBinary(), ['-c', 'core.quotePath=false', ...args], {
     cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true,
   });
   return { ok: r.status === 0, out: r.stdout ?? '', err: r.stderr ?? (r.error ? String(r.error) : '') };

@@ -110,3 +110,28 @@ test('restore refuses a packed path that points outside the repo', async () => {
   assert.equal(existsSync(path.join(root, '..', 'outside-zipslip.md')), false);
   assert.equal(existsSync(path.join(root, '..', 'outside-2.md')), false);
 });
+
+test('restore refuses .git hooks, non-.md paths, bad hashes and symlinked folders', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const { mkdirSync, symlinkSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const path = (await import('node:path')).default;
+  const { tmpDir } = await import('./helpers/fixture.mjs');
+  const root = repo();
+  const outside = tmpDir('dc outside-');
+  let linked = false;
+  try { symlinkSync(outside, path.join(root, 'docs', 'linked'), 'junction'); linked = true; } catch { /* no symlink support */ }
+  const entry = (p, body = '# x', sha) => ({ path: p, set: 's', sha256: sha ?? createHash('sha256').update(body).digest('hex'), bytes: body.length, tracked: false, content_b64: Buffer.from(body).toString('base64') });
+  const pack = { format: 'docs-cleanup-pack/1', created: new Date().toISOString(), batch: 'b8', files: [
+    entry('.git/hooks/pre-commit.md'), entry('.git/hooks/pre-commit'), entry('docs/run.sh'),
+    entry('docs/bad-hash.md', '# real', '0'.repeat(64)), entry('docs/linked/evil.md'), entry('docs/ok.md'),
+  ] };
+  mkdirSync(toAbs(root, 'docs/wiki/originals'), { recursive: true });
+  writeFileSync(toAbs(root, 'docs/wiki/originals/2026-01-01-b8.json.gz'), gzipSync(Buffer.from(JSON.stringify(pack))));
+  const r = restore(root, { set: 's' });
+  assert.deepEqual(r.written, ['docs/ok.md']);
+  assert.equal(existsSync(toAbs(root, '.git/hooks/pre-commit')), false);
+  assert.equal(existsSync(toAbs(root, 'docs/run.sh')), false);
+  assert.equal(existsSync(toAbs(root, 'docs/bad-hash.md')), false);
+  if (linked) assert.equal(existsSync(path.join(outside, 'evil.md')), false);
+});
