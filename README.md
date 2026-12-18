@@ -1,4 +1,6 @@
-# docs-cleanup
+# aStack-docs-cleanup
+
+<img width="2688" height="1512" alt="Docs" src="https://github.com/user-attachments/assets/ba72ce7c-830e-4f42-915d-03512738bf07" />
 
 A Claude Code skill that compacts finished work-record `.md` files into two things:
 
