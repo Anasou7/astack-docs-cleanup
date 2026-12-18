@@ -1,0 +1,21 @@
+export const BATCH_MAX_SETS = 6;
+export const BATCH_MAX_BYTES = 150 * 1024;
+export const INDEX_MAX_SETS = 30;
+export const LINE_MAX = 300;
+export const B64_LINE = 76;
+export const STE_MAX_WORDS = 25;
+export const STE_MAX_WORDS_INSTRUCTION = 20;
+export const STE_MAX_SENTENCES = 6;
+export const RECENT_DAYS = 7;
+export const SHARED_MIN_SETS = 3;
+export const TABLE_MAX_COMMITS = 3;
+export const LOCK_STALE_MS = 3600000;
+export const PACK_FORMAT = 'docs-cleanup-pack/1';
+export const SEP = ' · ';
+
+export const WIKI_DIR = 'docs/wiki';
+export const WIKI_INDEX = 'docs/wiki/index.md';
+export const WIKI_ARCHIVE = 'docs/wiki/archive-index.md';
+export const WIKI_LOG_DIR = 'docs/wiki/log';
+export const WIKI_HISTORY = 'docs/wiki/history.html';
+export const WIKI_ORIGINALS = 'docs/wiki/originals';

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project history: {{PROJECT}}</title>
+<style>
+  :root { --bg: #fbfaf7; --fg: #1d1c1a; --muted: #6b6760; --line: #e3e0d8; --accent: #2f5d50; --card: #ffffff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161615; --fg: #ecebe7; --muted: #a39f97; --line: #2f2e2b; --accent: #8cc4b2; --card: #1e1e1c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .wip { color: var(--muted); margin: 0 0 1.5rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: 1.5rem; }
+  label { font-weight: 600; }
+  select { flex: 1 1 18rem; min-width: 0; font: inherit; padding: .45rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+  button { font: inherit; padding: .45rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .count { color: var(--muted); font-variant-numeric: tabular-nums; }
+  article { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1.5rem 1.5rem .75rem; }
+  .date { color: var(--muted); margin: 0; }
+  h2 { font-size: 1.3rem; margin: .1rem 0 .25rem; }
+  .status { display: inline-block; font-size: .8rem; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 0 .6rem; }
+  h3 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+  p.s { margin: 0 0 .35rem; }
+  ul { margin: 0; padding-left: 1.2rem; }
+  a { color: var(--accent); }
+  .empty { color: var(--muted); }
+  @media print { .bar, .wip { display: none; } article { border: 0; padding: 0; } body { background: #fff; color: #000; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Project history: {{PROJECT}}</h1>
+  <p class="wip" id="wip" hidden></p>
+  <div class="bar" id="bar" hidden>
+    <label for="pick">Select a task:</label>
+    <select id="pick"></select>
+    <button type="button" id="prev" aria-label="Previous task">◀ Previous</button>
+    <button type="button" id="next" aria-label="Next task">Next ▶</button>
+    <span class="count" id="count" aria-live="polite"></span>
+  </div>
+  <article id="view" aria-live="polite"><p class="empty">No finished task sets yet.</p></article>
+</main>
+<script>
+const BLOCKS = [
+/*DATA-START*/
+/*DATA-END*/
+];
+(function () {
+  const decode = (b) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.join('')), (c) => c.charCodeAt(0))));
+  const objects = BLOCKS.map(decode);
+  const meta = objects.filter((o) => o.meta).pop();
+  const byId = new Map();
+  for (const o of objects.filter((x) => !x.meta)) {
+    const t = byId.get(o.id);
+    if (o.update && t) {
+      for (const k of ['did', 'why', 'result', 'decisions']) t[k] = [...(t[k] || []), ...(o[k] || [])];
+      t.replaces = [...(t.replaces || []), ...(o.replaces || [])];
+      t.updated = [...(t.updated || []), o.date];
+    } else {
+      byId.set(o.id, { ...o, did: o.did || [], why: o.why || [], result: o.result || [], decisions: o.decisions || [], replaces: o.replaces || [] });
+    }
+  }
+  const sets = [...byId.values()].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  const fmt = (d, month) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month, year: 'numeric', timeZone: 'UTC' });
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  if (meta && meta.inProgress > 0) {
+    const w = document.getElementById('wip');
+    w.textContent = 'Work in progress: ' + meta.inProgress + ' task set' + (meta.inProgress === 1 ? '' : 's') + ' (not on this page yet)';
+    w.hidden = false;
+  }
+  if (!sets.length) return;
+  const pick = document.getElementById('pick');
+  const view = document.getElementById('view');
+  const count = document.getElementById('count');
+  const prev = document.getElementById('prev');
+  const next = document.getElementById('next');
+  document.getElementById('bar').hidden = false;
+  sets.forEach((s, i) => { const o = el('option', null, fmt(s.date, 'short') + ' · ' + s.title); o.value = String(i); pick.appendChild(o); });
+  const section = (title, items, asList) => {
+    if (!items.length) return null;
+    const f = document.createDocumentFragment();
+    f.appendChild(el('h3', null, title));
+    if (asList) { const ul = el('ul'); items.forEach((t) => ul.appendChild(el('li', null, t))); f.appendChild(ul); }
+    else items.forEach((t) => f.appendChild(el('p', 's', t)));
+    return f;
+  };
+  function show(i) {
+    const s = sets[i];
+    pick.value = String(i);
+    count.textContent = (i + 1) + ' of ' + sets.length;
+    prev.disabled = i === 0;
+    next.disabled = i === sets.length - 1;
+    view.replaceChildren();
+    view.appendChild(el('p', 'date', fmt(s.date, 'long')));
+    view.appendChild(el('h2', null, s.title));
+    view.appendChild(el('span', 'status', s.status === 'done' ? 'Done' : s.status));
+    for (const part of [section('What the agent did', s.did), section('Why', s.why), section('Result', s.result), section('Decisions', s.decisions, true)]) if (part) view.appendChild(part);
+    const later = sets.filter((o) => o.replaces.includes(s.id));
+    if (later.length) {
+      view.appendChild(el('h3', null, 'Replaced later by'));
+      const ul = el('ul');
+      later.forEach((o) => { const li = el('li'); const a = el('a', null, fmt(o.date, 'long') + ': ' + o.title); a.href = '#' + o.id; li.appendChild(a); ul.appendChild(li); });
+      view.appendChild(ul);
+    }
+    if (s.updated && s.updated.length) view.appendChild(el('p', 'date', 'Updated on ' + s.updated.map((d) => fmt(d, 'long')).join(', ') + '.'));
+    if (location.hash.slice(1) !== s.id) history.replaceState(null, '', '#' + s.id);
+  }
+  const fromHash = () => { const i = sets.findIndex((s) => s.id === decodeURIComponent(location.hash.slice(1))); return i < 0 ? 0 : i; };
+  pick.addEventListener('change', () => show(Number(pick.value)));
+  prev.addEventListener('click', () => show(Math.max(0, Number(pick.value) - 1)));
+  next.addEventListener('click', () => show(Math.min(sets.length - 1, Number(pick.value) + 1)));
+  window.addEventListener('hashchange', () => show(fromHash()));
+  document.addEventListener('keydown', (e) => {
+    if (e.target === pick || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowLeft' && !prev.disabled) show(Number(pick.value) - 1);
+    if (e.key === 'ArrowRight' && !next.disabled) show(Number(pick.value) + 1);
+  });
+  show(fromHash());
+})();
+</script>
+</body>
+</html>
