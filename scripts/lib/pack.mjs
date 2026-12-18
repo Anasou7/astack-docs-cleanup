@@ -60,6 +60,34 @@ export function listPacked(root) {
   return packsNewestFirst(root).flatMap(({ rel, pack }) => pack.files.map((f) => ({ pack: rel, path: f.path, set: f.set, bytes: f.bytes })));
 }
 
+// Strict name rules first: Windows ignores case, trailing dots and spaces, and treats ':' as a stream.
+function restoreRefusal(p, body) {
+  if (typeof p !== 'string' || path.isAbsolute(p) || /^[a-zA-Z]:/.test(p)) return 'path is outside the repo';
+  const segs = p.replace(/\\/g, '/').split('/');
+  if (segs.some((s) => s === '..')) return 'path is outside the repo';
+  if (segs.some((s) => !s || s === '.' || s.includes(':') || /[. ]$/.test(s))) return 'not a plain path';
+  const lower = segs.join('/').toLowerCase();
+  if (!lower.endsWith('.md') || classify(lower, body.toString('utf8')).status !== 'candidate') return 'not a work-record .md path';
+  return null;
+}
+
+// Walk from the repo root down: refuse links, create each missing folder one level at a time.
+function safeTarget(root, p) {
+  const segs = p.replace(/\\/g, '/').split('/');
+  let cur = realpathSync(root);
+  for (const seg of segs.slice(0, -1)) {
+    const next = path.join(cur, seg);
+    let st = null;
+    try { st = lstatSync(next); } catch { /* missing */ }
+    if (st && (st.isSymbolicLink() || !st.isDirectory())) return { ok: false, why: 'a folder on the path is a link or a file' };
+    if (!st) mkdirSync(next);
+    cur = next;
+  }
+  const abs = path.join(cur, segs[segs.length - 1]);
+  try { lstatSync(abs); return { ok: false, why: 'a file exists there' }; } catch { /* free */ }
+  return { ok: true, abs };
+}
+
 export function restore(root, { set, file } = {}) {
   const seen = new Set();
   const written = [];
@@ -70,22 +98,14 @@ export function restore(root, { set, file } = {}) {
       if ((set && f.set !== set) || (file && f.path !== file)) continue;
       seen.add(f.path);
       // A pack can come from someone else's repo. Restore only what docs-cleanup could have packed:
-      // a .md candidate inside this repo, never under .git or tool folders, never through a symlink.
-      const abs = path.resolve(toAbs(root, f.path));
-      const rel = path.relative(path.resolve(root), abs);
-      if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || path.isAbsolute(f.path)) { skipped.push({ path: f.path, why: 'path is outside the repo; not written' }); continue; }
-      if (!/\.md$/i.test(f.path) || classify(f.path.replace(/\\/g, '/')).status === 'excluded') { skipped.push({ path: f.path, why: 'not a work-record .md path; not written' }); continue; }
-      const body = Buffer.from(f.content_b64, 'base64');
+      // a .md work-record candidate inside this repo, through no link, over no existing entry.
+      const body = Buffer.from(f.content_b64 ?? '', 'base64');
+      const why = restoreRefusal(f.path, body);
+      if (why) { skipped.push({ path: f.path, why: `${why}; not written` }); continue; }
       if (sha256Buf(body) !== f.sha256) { skipped.push({ path: f.path, why: 'content does not match its recorded hash; not written' }); continue; }
-      let exists = true;
-      try { lstatSync(abs); } catch { exists = false; }
-      if (exists) { skipped.push({ path: f.path, why: 'a file exists there; not overwritten' }); continue; }
-      mkdirSync(path.dirname(abs), { recursive: true });
-      const realRoot = realpathSync(root);
-      const realParent = realpathSync(path.dirname(abs));
-      const relParent = path.relative(realRoot, realParent);
-      if (relParent.startsWith('..') || path.isAbsolute(relParent)) { skipped.push({ path: f.path, why: 'folder links outside the repo; not written' }); continue; }
-      writeFileSync(abs, body, { flag: 'wx' });
+      const target = safeTarget(root, f.path);
+      if (!target.ok) { skipped.push({ path: f.path, why: target.why === 'a file exists there' ? 'a file exists there; not overwritten' : `${target.why}; not written` }); continue; }
+      writeFileSync(target.abs, body, { flag: 'wx' });
       written.push(f.path);
     }
   }
